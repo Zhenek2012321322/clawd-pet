@@ -388,6 +388,16 @@ def find_surface_below(
     return Surface(left=mon.left, right=mon.right, y=mon.bottom, is_taskbar=True, hwnd=0)
 
 
+def get_cursor_pos() -> tuple[int, int] | None:
+    """Return current global mouse cursor position in Qt DIP coordinates."""
+    pt = wintypes.POINT()
+    if not _user32.GetCursorPos(ctypes.byref(pt)):
+        return None
+    hmon = _user32.MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+    s = _get_monitor_scale(hmon)
+    return int(round(pt.x / s)), int(round(pt.y / s))
+
+
 def refresh_window_surface(hwnd: int, center_x: int, own_hwnd: int = 0) -> Surface | None:
     """Check if the window ledge Clawd is currently standing on still exists & is visible."""
     if hwnd == 0:

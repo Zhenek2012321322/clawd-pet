@@ -46,6 +46,12 @@ class ClawdTray(QSystemTrayIcon):
             size_menu.addAction(act)
             self._size_actions[key] = act
 
+        self._roam_action = QAction("Гулять по всему экрану", self._menu)
+        self._roam_action.setCheckable(True)
+        self._roam_action.setChecked(True)
+        self._roam_action.toggled.connect(self._window.set_free_roam)
+        self._menu.addAction(self._roam_action)
+
         self._dock_action = QAction("Привязка к окнам", self._menu)
         self._dock_action.setCheckable(True)
         self._dock_action.setChecked(True)

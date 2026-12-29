@@ -120,6 +120,9 @@ class ClawdWindow(QWidget):
     def set_dock_to_windows(self, enabled: bool) -> None:
         self.controller.set_dock_to_windows(enabled)
 
+    def set_free_roam(self, enabled: bool) -> None:
+        self.controller.set_free_roam(enabled)
+
     def reset_to_taskbar(self) -> None:
         self.controller.reset_to_taskbar()
         self._sync_window_position()
@@ -286,6 +289,12 @@ class ClawdWindow(QWidget):
 
         act_glasses = menu.addAction("Надеть очки")
         act_glasses.triggered.connect(lambda: self.controller.trigger_scene("sunglasses"))
+
+        act_roam = menu.addAction("Прогуляться по экрану")
+        act_roam.triggered.connect(lambda: self.controller.trigger_scene("roam"))
+
+        act_chute = menu.addAction("Прыгнуть с парашютом")
+        act_chute.triggered.connect(lambda: self.controller.trigger_scene("parachute_drop"))
 
         act_random = menu.addAction("Случайная сценка")
         act_random.triggered.connect(self.controller.trigger_random_scene)

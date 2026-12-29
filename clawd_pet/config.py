@@ -41,23 +41,25 @@ SCALE_PRESETS: dict[str, ScalePreset] = {
 
 DEFAULT_SCALE = "medium"
 
-# Real-time idle pause range (seconds) between random scenes
-IDLE_MIN_SEC = 2.5
-IDLE_MAX_SEC = 6.0
+# Real-time idle pause range (seconds) between random scenes (lively pace!)
+IDLE_MIN_SEC = 1.0
+IDLE_MAX_SEC = 2.8
 
 # Blink interval range (seconds)
-BLINK_MIN_SEC = 2.0
-BLINK_MAX_SEC = 4.8
+BLINK_MIN_SEC = 1.8
+BLINK_MAX_SEC = 4.2
 
 # Physics constants (in logical pixels per second, scaled dynamically by pixel_size)
-WALK_SPEED_LPX = 24.0
-BUG_CHASE_SPEED_LPX = 38.0
+WALK_SPEED_LPX = 36.0
+ROAM_SPEED_LPX = 44.0
+CLIMB_SPEED_LPX = 34.0
+BUG_CHASE_SPEED_LPX = 56.0
 GRAVITY_LPX = 360.0
 MAX_FREEFALL_SPEED_LPX = 210.0
 PARACHUTE_TRIGGER_DELAY_SEC = 0.22
 PARACHUTE_MIN_DROP_LPX = 18.0
 PARACHUTE_DESCENT_SPEED_LPX = 46.0
-PARACHUTE_SWAY_AMPLITUDE_LPX = 14.0
+PARACHUTE_SWAY_AMPLITUDE_LPX = 16.0
 PARACHUTE_SWAY_FREQ_HZ = 0.65
 
 # Mouse interaction thresholds

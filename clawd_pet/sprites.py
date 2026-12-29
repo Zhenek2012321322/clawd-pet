@@ -30,7 +30,10 @@ class RenderState:
     drag_sway: float = 0.0  # -1..1 horizontal sway while grabbed
     pet_timer: float = 0.0  # > 0 while showing happy ^ ^ + floating heart
     bug_offset_x: float = 0.0  # logical pixel offset of bug relative to Clawd
+    bug_offset_y: float = 0.0  # logical vertical offset of bug relative to Clawd
     bug_squashed: bool = False
+    climb_side: int = 1  # -1 = left screen edge, 1 = right screen edge
+    jump_arc: float = 0.0  # 0..1 height factor during leaps / window hops
     on_ground: bool = True
     paused: bool = False
 
@@ -578,11 +581,13 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
             blush=rs.pet_timer > 0,
         )
 
-    elif state == "walk":
-        bob = -1 if int(t * 8.0) % 2 == 0 else 0
+    elif state in ("walk", "roam", "curious_approach"):
+        fast = state in ("roam", "curious_approach")
+        rate = 11.0 if fast else 8.5
+        bob = -1 if int(t * rate) % 2 == 0 else 0
         look_x = rs.facing
-        arm_swing = 1 if int(t * 8.0) % 2 == 0 else -1
-        _draw_ground_shadow(canvas, cx, fy, 16)
+        arm_swing = 1 if int(t * rate) % 2 == 0 else -1
+        _draw_ground_shadow(canvas, cx, fy, 15 if bob else 16)
         _draw_clawd_body(
             canvas,
             cx,
@@ -592,9 +597,54 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
             left_arm_dy=arm_swing,
             right_arm_dy=-arm_swing,
             leg_mode="walk",
-            leg_phase=t * 2.6,
+            leg_phase=t * (3.6 if fast else 2.8),
             blush=rs.pet_timer > 0,
         )
+        # Cute pixel dust puffs behind feet when trotting fast across the screen
+        if fast and int(t * 10.0) % 2 == 0:
+            dust_x = cx - rs.facing * 11
+            canvas.px(dust_x, fy - 1, pal.STEAM_1)
+            canvas.px(dust_x - rs.facing * 2, fy - 2, pal.STEAM_2)
+
+    elif state == "climb_edge":
+        # Clawd scrambling enthusiastically up the left or right screen edge!
+        step = int(t * 10.0) % 2
+        look_x = rs.climb_side
+        left_dy = -2 if step == 0 else 1
+        right_dy = 1 if step == 0 else -2
+        _draw_clawd_body(
+            canvas,
+            cx,
+            fy - 2,
+            eye_mode="focused",
+            look_x=look_x,
+            left_arm_dy=left_dy,
+            right_arm_dy=right_dy,
+            leg_mode="walk",
+            leg_phase=t * 3.8,
+            arms_up=True,
+        )
+        # Little effort sparks near climbing wall
+        if step == 0:
+            wx = cx + rs.climb_side * 12
+            canvas.px(wx, fy - 11, pal.BODY_HIGHLIGHT)
+            canvas.px(wx, fy - 6, pal.STEAM_2)
+
+    elif state == "window_hop":
+        # Joyful energetic leap arc onto a window edge or across the screen!
+        arc = rs.jump_arc
+        _draw_clawd_body(
+            canvas,
+            cx,
+            fy - 2,
+            eye_mode="happy" if arc < 0.7 else "surprised",
+            look_x=rs.facing,
+            leg_mode="tuck",
+            arms_up=True,
+            blush=True,
+        )
+        if arc > 0.35:
+            _draw_sparkle(canvas, cx - rs.facing * 11, fy - 4, int(t * 12) % 2)
 
     elif state == "look_around":
         frac = st / dur
@@ -816,9 +866,11 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
             _draw_error_or_fix_banner(canvas, cx, by - 15, is_fixed=True, t=st)
 
     elif state == "bug_hunt":
-        # Chasing & catching a green pixel bug!
+        # Chasing & catching a green pixel bug in 2D across the screen!
         bug_x = int(cx + rs.bug_offset_x)
+        bug_y = int(fy + rs.bug_offset_y)
         bug_x = max(6, min(CANVAS_W - 6, bug_x))
+        bug_y = max(10, min(CANVAS_H - 2, bug_y))
         _draw_ground_shadow(canvas, cx, fy, 16)
         if rs.bug_squashed:
             hop = -2 if int(st * 10) % 2 == 0 else 0
@@ -831,7 +883,7 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
                 arms_up=True,
                 blush=True,
             )
-            _draw_green_bug(canvas, bug_x, fy, st, squashed=True)
+            _draw_green_bug(canvas, bug_x, bug_y, st, squashed=True)
         else:
             bob = -1 if int(st * 12) % 2 == 0 else 0
             _draw_clawd_body(
@@ -843,9 +895,9 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
                 left_arm_dy=-1,
                 right_arm_dy=1,
                 leg_mode="walk",
-                leg_phase=st * 4.2,
+                leg_phase=st * 4.6,
             )
-            _draw_green_bug(canvas, bug_x, fy, st, squashed=False)
+            _draw_green_bug(canvas, bug_x, bug_y, st, squashed=False)
 
     elif state == "sunglasses":
         # Cool pixel sunglasses slide down + shine sweep

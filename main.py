@@ -61,6 +61,10 @@ def run_app(argv: list[str] | None = None) -> int:
             for test_state in (
                 "idle",
                 "walk",
+                "roam",
+                "curious_approach",
+                "climb_edge",
+                "window_hop",
                 "grabbed",
                 "falling",
                 "parachute",
