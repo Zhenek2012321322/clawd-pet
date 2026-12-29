@@ -34,6 +34,7 @@ class RenderState:
     bug_squashed: bool = False
     climb_side: int = 1  # -1 = left screen edge, 1 = right screen edge
     jump_arc: float = 0.0  # 0..1 height factor during leaps / window hops
+    audio_peak: float = 0.0  # 0..1 live Windows audio meter peak for music vibe
     on_ground: bool = True
     paused: bool = False
 
@@ -229,6 +230,71 @@ def _draw_clawd_body(
             canvas.hline(ex, eye_y + 1, 2, pal.EYES)
             canvas.px(ex - 1, eye_y + 2, pal.EYES)
             canvas.px(ex + 2, eye_y + 2, pal.EYES)
+    elif eye_mode == "angry":
+        # Furrowed V-shaped eyebrows + fierce squinted eyes
+        canvas.rect(left_ex, eye_y + 1, 2, 2, pal.EYES)
+        canvas.rect(right_ex, eye_y + 1, 2, 2, pal.EYES)
+        # Slanted angry brows (\ /)
+        canvas.px(left_ex - 1, eye_y - 1, pal.EYES)
+        canvas.px(left_ex, eye_y, pal.EYES)
+        canvas.px(left_ex + 1, eye_y, pal.EYES)
+        canvas.px(right_ex + 2, eye_y - 1, pal.EYES)
+        canvas.px(right_ex + 1, eye_y, pal.EYES)
+        canvas.px(right_ex, eye_y, pal.EYES)
+        # Grumpy frown
+        mx = bx + bw // 2 - 1
+        canvas.hline(mx, eye_y + 4, 2, pal.MOUTH_DARK)
+    elif eye_mode == "love":
+        # Cute pixel heart-shaped rosy eyes!
+        for ex in (left_ex, right_ex):
+            canvas.px(ex - 1, eye_y, pal.HEART_MAIN)
+            canvas.px(ex + 1, eye_y, pal.HEART_MAIN)
+            canvas.rect(ex - 1, eye_y + 1, 3, 1, pal.HEART_MAIN)
+            canvas.px(ex, eye_y + 2, pal.HEART_DARK)
+    elif eye_mode == "confused":
+        # One wide eye, one tiny squinted eye + crooked mouth
+        canvas.rect(left_ex, eye_y, 2, 3, pal.EYES)
+        canvas.hline(right_ex, eye_y + 1, 2, pal.EYES)
+        canvas.px(bx + bw // 2, eye_y + 4, pal.OUTLINE_SOFT)
+        canvas.px(bx + bw // 2 + 1, eye_y + 3, pal.OUTLINE_SOFT)
+    elif eye_mode == "starry":
+        # Excited golden star eyes!
+        for ex in (left_ex, right_ex):
+            canvas.px(ex, eye_y, pal.STAR_EYE)
+            canvas.hline(ex - 1, eye_y + 1, 3, pal.STAR_EYE)
+            canvas.px(ex, eye_y + 2, pal.STAR_EYE)
+            canvas.px(ex, eye_y + 1, pal.SPARKLE_WHITE)
+        # Happy open smile
+        mx = bx + bw // 2 - 1
+        canvas.rect(mx, eye_y + 3, 2, 2, pal.MOUTH_DARK)
+        canvas.px(mx, eye_y + 4, pal.MOUTH_TONGUE)
+    elif eye_mode == "yawn":
+        # Sleepy closed lines + big wide open yawning mouth
+        canvas.hline(left_ex, eye_y + 1, 2, pal.EYES)
+        canvas.hline(right_ex, eye_y + 1, 2, pal.EYES)
+        mx = bx + bw // 2 - 2
+        canvas.rect(mx, eye_y + 2, 4, 4, pal.MOUTH_DARK)
+        canvas.hline(mx + 1, eye_y + 5, 2, pal.MOUTH_TONGUE)
+    elif eye_mode == "laugh" or eye_mode == "mischief":
+        # Cheeky > < squinting eyes!
+        canvas.px(left_ex - 1, eye_y, pal.EYES)
+        canvas.px(left_ex, eye_y + 1, pal.EYES)
+        canvas.px(left_ex - 1, eye_y + 2, pal.EYES)
+
+        canvas.px(right_ex + 2, eye_y, pal.EYES)
+        canvas.px(right_ex + 1, eye_y + 1, pal.EYES)
+        canvas.px(right_ex + 2, eye_y + 2, pal.EYES)
+        if eye_mode == "laugh":
+            mx = bx + bw // 2 - 1
+            canvas.rect(mx, eye_y + 3, 2, 2, pal.MOUTH_DARK)
+            canvas.px(mx + 1, eye_y + 4, pal.MOUTH_TONGUE)
+        else:
+            # Mischievous little cat-grin :3
+            mx = bx + bw // 2 - 2
+            canvas.px(mx, eye_y + 3, pal.EYES)
+            canvas.px(mx + 1, eye_y + 4, pal.EYES)
+            canvas.px(mx + 2, eye_y + 3, pal.EYES)
+            canvas.px(mx + 3, eye_y + 4, pal.EYES)
 
     # Optional rosy pixel cheeks
     if blush:
@@ -916,8 +982,9 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
             _draw_sparkle(canvas, bx + bw + 3, by - 2, int(st * 8) % 2)
 
     elif state == "headphones":
-        # Headphones with rhythmic groove & floating musical notes
-        beat = -1 if math.sin(st * 7.5) > 0.25 else 0
+        # Headphones with rhythmic groove (extra bounce when live PC audio peaks!)
+        audio_boost = -1 if rs.audio_peak > 0.12 else 0
+        beat = (-1 if math.sin(st * 7.5) > 0.25 else 0) + audio_boost
         tilt = 1 if math.sin(st * 3.75) > 0 else -1
         _draw_ground_shadow(canvas, cx, fy, 16)
         bx, by, bw, _ = _draw_clawd_body(
@@ -933,9 +1000,10 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
         _draw_headphones(canvas, bx, by, bw, st)
 
     elif state == "dance":
-        # Energetic happy pixel dance + colorful falling confetti!
+        # Energetic happy pixel dance + colorful falling confetti (extra pop on audio beat!)
         beat = int(st * 8.0)
-        hop = -3 if beat % 2 == 0 else 0
+        extra_hop = -2 if rs.audio_peak > 0.18 else 0
+        hop = (-3 if beat % 2 == 0 else 0) + extra_hop
         sway = -2 if (beat // 2) % 2 == 0 else 2
         _draw_ground_shadow(canvas, cx + sway, fy, 14 if hop else 16)
         _draw_clawd_body(
@@ -956,6 +1024,177 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
             px_x = int(8 + ((i * 19 + int(math.sin(st * 4.0 + i) * 5)) % (CANVAS_W - 16)))
             px_y = int(4 + ((st * (22 + (i % 4) * 5) + i * 9) % (FOOT_Y - 8)))
             canvas.rect(px_x, px_y, 2, 1 if (i + beat) % 2 == 0 else 2, col)
+
+    elif state == "love":
+        # Lovestruck heart eyes + blush + fountain of rising pixel hearts!
+        bob = -1 if int(st * 5.0) % 2 == 0 else 0
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy + bob,
+            eye_mode="love",
+            left_arm_dy=-1 if bob else 0,
+            right_arm_dy=-1 if bob else 0,
+            blush=True,
+        )
+        for i in range(3):
+            prog = (st * 0.75 + i * 0.33) % 1.0
+            hy = int(by - 4 - prog * 20)
+            hx = int(cx + (i - 1) * 7 + math.sin(prog * 6.0 + i) * 2.5)
+            _draw_heart(canvas, hx, hy, scale=1)
+
+    elif state == "angry":
+        # Grumpy furrowed brows, stomping feet, pulsing red anger vein + steam puffs!
+        stomp = -1 if int(st * 10.0) % 2 == 0 else 0
+        shake = -1 if int(st * 18.0) % 2 == 0 else 1
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx + (shake if int(st * 3) % 2 == 0 else 0),
+            fy + stomp,
+            eye_mode="angry",
+            left_arm_dy=1,
+            right_arm_dy=1,
+            leg_mode="walk",
+            leg_phase=st * 3.5,
+        )
+        # Pulsing red pixel anger symbol 💢 near top-right corner
+        vx, vy = bx + bw + 1, by - 5
+        pulse = int(st * 6.0) % 2 == 0
+        col = pal.ANGRY_RED if pulse else pal.ANGRY_DARK
+        canvas.px(vx, vy, col)
+        canvas.px(vx + 1, vy + 1, col)
+        canvas.px(vx + 3, vy, col)
+        canvas.px(vx + 2, vy + 1, col)
+        canvas.px(vx, vy + 3, col)
+        canvas.px(vx + 1, vy + 2, col)
+        canvas.px(vx + 3, vy + 3, col)
+        canvas.px(vx + 2, vy + 2, col)
+        # Angry little steam puffs on both sides
+        steam_y = int(by - 2 - (st * 14.0 % 8))
+        canvas.rect(bx - 4, steam_y, 2, 2, pal.ANGRY_STEAM)
+        canvas.rect(bx + bw + 2, steam_y + 2, 2, 2, pal.ANGRY_STEAM)
+
+    elif state == "confused":
+        # Puzzled expression + bobbing golden pixel '?' above head
+        look = -1 if int(st * 1.6) % 2 == 0 else 1
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy,
+            eye_mode="confused",
+            look_x=look,
+            right_arm_dy=-2,
+        )
+        qy = by - 11 + int(round(math.sin(st * 4.5) * 1.5))
+        canvas.text(cx - 1, qy, "?", pal.QUESTION_GOLD, shadow=pal.QUESTION_SHADOW)
+
+    elif state == "shy":
+        # Bashful blushing, glancing aside, fidgeting paws + sweat drop
+        fidget = 1 if int(st * 6.0) % 2 == 0 else -1
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy,
+            eye_mode="normal",
+            look_x=-1,
+            left_arm_dy=fidget,
+            right_arm_dy=-fidget,
+            blush=True,
+        )
+        # Extra rosy pixel highlight + bashful blue sweat drop
+        canvas.px(bx + 2, by + 6, pal.HEART_LIGHT)
+        canvas.px(bx + bw - 3, by + 6, pal.HEART_LIGHT)
+        drop_y = by + int((st * 6.0) % 3)
+        canvas.rect(bx + bw + 1, drop_y, 2, 3, pal.TEAR_BLUE)
+        canvas.px(bx + bw + 1, drop_y, pal.SPARKLE_WHITE)
+
+    elif state == "excited":
+        # Starry golden eyes + joyful bouncy hops + bursts of sparkles!
+        hop = -4 if int(st * 9.0) % 2 == 0 else 0
+        _draw_ground_shadow(canvas, cx, fy, 13 if hop else 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy + hop,
+            eye_mode="starry",
+            leg_mode="tuck" if hop else "idle",
+            arms_up=True,
+            blush=True,
+        )
+        phase = int(st * 10.0) % 2
+        _draw_sparkle(canvas, bx - 5, by - 4, phase)
+        _draw_sparkle(canvas, bx + bw + 4, by - 6, 1 - phase)
+        _draw_sparkle(canvas, cx, by - 11, phase)
+
+    elif state == "yawn":
+        # Big cozy stretch & yawn!
+        stretch = st > 0.35 and st < dur - 0.4
+        _draw_ground_shadow(canvas, cx, fy, 15 if stretch else 16)
+        _draw_clawd_body(
+            canvas,
+            cx,
+            fy - (1 if stretch else 0),
+            eye_mode="yawn" if stretch else "blink",
+            arms_up=stretch,
+            blush=True,
+        )
+
+    elif state == "laugh":
+        # Giggling > < bounce with happy little blue tears of joy!
+        bounce = -2 if int(st * 12.0) % 2 == 0 else 0
+        _draw_ground_shadow(canvas, cx, fy, 15 if bounce else 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy + bounce,
+            eye_mode="laugh",
+            left_arm_dy=-1 if bounce else 1,
+            right_arm_dy=-1 if bounce else 1,
+            blush=True,
+        )
+        # Cute little tears of laughter flying off both sides
+        arc = int((st * 10.0) % 4)
+        canvas.px(bx - 2 - arc // 2, by + 3 - arc // 2, pal.TEAR_BLUE)
+        canvas.px(bx + bw + 1 + arc // 2, by + 3 - arc // 2, pal.TEAR_BLUE)
+
+    elif state == "mischief_type":
+        # Cheeky Clawd typing a playful snippet into a nearby text box!
+        tap = int(st * 16.0) % 2
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy,
+            eye_mode="mischief",
+            left_arm_dy=tap,
+            right_arm_dy=1 - tap,
+            blush=True,
+        )
+        _draw_terminal_bubble(canvas, cx, by - 17, st * 2.2)
+
+    elif state == "mischief_click":
+        # Cheeky paw poke downward/sideways with golden click ring!
+        poke = st < dur * 0.55
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy - (1 if poke else 0),
+            eye_mode="mischief",
+            right_arm_dy=2 if poke else -1,
+            blush=True,
+        )
+        if poke:
+            px_c, py_c = bx + bw + 4, fy - 3
+            canvas.px(px_c, py_c, pal.POKE_FLASH)
+            canvas.px(px_c - 2, py_c, pal.SPARKLE_WHITE)
+            canvas.px(px_c + 2, py_c, pal.SPARKLE_WHITE)
+            canvas.px(px_c, py_c - 2, pal.SPARKLE_WHITE)
+            canvas.px(px_c, py_c + 2, pal.SPARKLE_WHITE)
 
     elif state == "rain_umbrella":
         # Raincloud + falling rain + Clawd cozy under terracotta-cream umbrella

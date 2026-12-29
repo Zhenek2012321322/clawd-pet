@@ -123,6 +123,16 @@ class ClawdWindow(QWidget):
     def set_free_roam(self, enabled: bool) -> None:
         self.controller.set_free_roam(enabled)
 
+    def set_allow_typing(self, enabled: bool) -> None:
+        self.controller.set_allow_typing(enabled)
+
+    def set_allow_clicking(self, enabled: bool) -> None:
+        self.controller.set_allow_clicking(enabled)
+
+    def closeEvent(self, event) -> None:  # type: ignore[override]
+        self.controller.shutdown()
+        super().closeEvent(event)
+
     def reset_to_taskbar(self) -> None:
         self.controller.reset_to_taskbar()
         self._sync_window_position()
@@ -295,6 +305,19 @@ class ClawdWindow(QWidget):
 
         act_chute = menu.addAction("Прыгнуть с парашютом")
         act_chute.triggered.connect(lambda: self.controller.trigger_scene("parachute_drop"))
+
+        emotions_menu = menu.addMenu("Эмоции")
+        for label, key in (
+            ("Влюблённый", "love"),
+            ("В восторге", "excited"),
+            ("Смеётся", "laugh"),
+            ("Стесняется", "shy"),
+            ("Озадаченный (?)", "confused"),
+            ("Сердитый", "angry"),
+            ("Зевает", "yawn"),
+        ):
+            act_em = emotions_menu.addAction(label)
+            act_em.triggered.connect(lambda _checked=False, k=key: self.controller.trigger_scene(k))
 
         act_random = menu.addAction("Случайная сценка")
         act_random.triggered.connect(self.controller.trigger_random_scene)

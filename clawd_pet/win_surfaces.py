@@ -398,6 +398,28 @@ def get_cursor_pos() -> tuple[int, int] | None:
     return int(round(pt.x / s)), int(round(pt.y / s))
 
 
+def get_window_ledge_fast(hwnd: int) -> Surface | None:
+    """Fast per-frame check of a single tracked window's top edge (no EnumWindows)."""
+    if not hwnd:
+        return None
+    if not _user32.IsWindow(hwnd) or not _user32.IsWindowVisible(hwnd) or _user32.IsIconic(hwnd):
+        return None
+    if _is_window_cloaked(hwnd):
+        return None
+    rect = _get_window_rect(hwnd)
+    if rect is None:
+        return None
+    if rect.right - rect.left < MIN_LEDGE_WIDTH or rect.bottom - rect.top < MIN_WINDOW_HEIGHT:
+        return None
+    return Surface(
+        left=rect.left + 8,
+        right=rect.right - 8,
+        y=rect.top,
+        is_taskbar=False,
+        hwnd=hwnd,
+    )
+
+
 def refresh_window_surface(hwnd: int, center_x: int, own_hwnd: int = 0) -> Surface | None:
     """Check if the window ledge Clawd is currently standing on still exists & is visible."""
     if hwnd == 0:

@@ -1,12 +1,14 @@
-"""Real-time autonomous behavior, full-screen 2D roaming, physics, and user reactions."""
+"""Real-time autonomous behavior, train-jump window physics, audio vibe, emotions, and opt-in chaos."""
 
 from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from . import chaos_actions as chaos
 from . import config as cfg
+from .audio_monitor import SystemAudioMonitor
 from .sprites import RenderState
 from .win_surfaces import (
     Surface,
@@ -14,6 +16,7 @@ from .win_surfaces import (
     get_cursor_pos,
     get_monitor_for_point,
     get_primary_work_area,
+    get_window_ledge_fast,
     get_window_ledges,
     refresh_window_surface,
 )
@@ -21,39 +24,54 @@ from .win_surfaces import (
 
 # Weighted autonomous scenes when free_roam is enabled (active across the entire screen!)
 FREE_ROAM_WEIGHTS: list[tuple[str, float]] = [
-    ("roam", 4.0),
-    ("bug_hunt", 2.0),
-    ("curious_approach", 1.8),
-    ("climb_edge", 1.6),
+    ("roam", 3.8),
+    ("bug_hunt", 1.8),
+    ("curious_approach", 1.7),
+    ("climb_edge", 1.5),
     ("window_hop", 1.5),
-    ("walk", 1.6),
-    ("coding", 1.3),
-    ("error_fix", 1.1),
-    ("terminal", 1.1),
-    ("dance", 1.1),
-    ("coffee", 0.9),
-    ("sunglasses", 0.9),
-    ("headphones", 1.0),
-    ("rain_umbrella", 0.8),
-    ("look_around", 0.9),
-    ("sleep", 0.5),
+    ("walk", 1.5),
+    ("coding", 1.2),
+    ("error_fix", 1.0),
+    ("terminal", 1.0),
+    ("dance", 0.9),
+    ("coffee", 0.8),
+    ("sunglasses", 0.8),
+    ("headphones", 0.8),
+    ("rain_umbrella", 0.7),
+    ("look_around", 0.7),
+    # Rich emotional moments
+    ("excited", 0.9),
+    ("love", 0.8),
+    ("laugh", 0.8),
+    ("confused", 0.8),
+    ("shy", 0.7),
+    ("angry", 0.6),
+    ("yawn", 0.7),
+    ("sleep", 0.45),
 ]
 
 # Weighted autonomous scenes when restricted to taskbar / window edges only
 SURFACE_ONLY_WEIGHTS: list[tuple[str, float]] = [
-    ("walk", 3.2),
-    ("bug_hunt", 1.8),
+    ("walk", 3.0),
+    ("bug_hunt", 1.6),
     ("window_hop", 1.6),
-    ("coding", 1.4),
-    ("error_fix", 1.2),
-    ("terminal", 1.2),
-    ("dance", 1.1),
-    ("coffee", 1.0),
-    ("sunglasses", 1.0),
-    ("headphones", 1.0),
-    ("rain_umbrella", 0.9),
-    ("look_around", 1.0),
-    ("sleep", 0.6),
+    ("coding", 1.3),
+    ("error_fix", 1.1),
+    ("terminal", 1.1),
+    ("dance", 0.9),
+    ("coffee", 0.9),
+    ("sunglasses", 0.9),
+    ("headphones", 0.8),
+    ("rain_umbrella", 0.8),
+    ("look_around", 0.8),
+    ("excited", 0.9),
+    ("love", 0.8),
+    ("laugh", 0.8),
+    ("confused", 0.8),
+    ("shy", 0.7),
+    ("angry", 0.6),
+    ("yawn", 0.7),
+    ("sleep", 0.55),
 ]
 
 ACTIVE_SCENES = [
@@ -68,18 +86,29 @@ ACTIVE_SCENES = [
     "dance",
     "rain_umbrella",
     "climb_edge",
+    "love",
+    "angry",
+    "confused",
+    "shy",
+    "excited",
+    "yawn",
+    "laugh",
 ]
 
 
 @dataclass
 class PetController:
-    """Drives Clawd's position, full-screen roaming, physics, and reactions."""
+    """Drives Clawd's position, train-jump window physics, audio reactions, and opt-in chaos."""
 
     pixel_size: int = cfg.SCALE_PRESETS[cfg.DEFAULT_SCALE].pixel_size
     dock_to_windows: bool = True
     free_roam: bool = True
     paused: bool = False
     own_hwnd: int = 0
+
+    # Opt-in experimental dangerous settings (STRICTLY OFF by default!)
+    allow_typing: bool = False
+    allow_clicking: bool = False
 
     # World position of Clawd's feet center in virtual screen coordinates (px)
     center_x: float = 0.0
@@ -104,16 +133,35 @@ class PetController:
     hop_start_y: float = 0.0
     hop_peak_height: float = 90.0
     hop_target_surface: Surface | None = None
-    climb_side: int = 1  # -1 left edge, +1 right edge
-    climb_phase: str = "approach"  # "approach" -> "climbing"
+    climb_side: int = 1
+    climb_phase: str = "approach"
     climb_target_y: float = 200.0
     jump_arc: float = 0.0
 
-    # Parachute & drop tracking
+    # Parachute, surface & per-frame window delta tracking ("train jump" physics)
     drop_start_y: float = 0.0
     parachute_anchor_x: float = 0.0
     target_surface: Surface | None = None
     current_surface: Surface | None = None
+    _tracked_win_top: int | None = None
+    _tracked_win_left: int | None = None
+    _z_occlusion_accum: float = 0.0
+
+    # Audio reaction state
+    audio_monitor: SystemAudioMonitor = field(default_factory=SystemAudioMonitor)
+    audio_peak: float = 0.0
+    _audio_poll_accum: float = 0.0
+    _music_react_cooldown: float = 8.0
+    _music_triggered_scene: bool = False
+
+    # Opt-in chaos action timers & queues
+    _chaos_check_accum: float = 0.0
+    _type_cooldown: float = 6.0
+    _click_cooldown: float = 8.0
+    _pending_type_chars: list[str] = field(default_factory=list)
+    _type_char_timer: float = 0.0
+    _pending_click_pos: tuple[int, int] | None = None
+    _did_click_this_scene: bool = False
 
     # Blinking & micro-expressions
     is_blinking: bool = False
@@ -134,13 +182,12 @@ class PetController:
     bug_dir_y: float = 0.0
     bug_squashed: bool = False
 
-    # Periodic window-surface validation timer
-    _surface_check_accum: float = 0.0
-
     def __post_init__(self) -> None:
         self.reset_to_taskbar()
-        # Start active quickly after launch so Clawd immediately feels alive
         self.state_duration = random.uniform(0.8, 1.5)
+
+    def shutdown(self) -> None:
+        self.audio_monitor.close()
 
     def reset_to_taskbar(self) -> None:
         """Place Clawd safely on the primary monitor's taskbar work area."""
@@ -150,16 +197,27 @@ class PetController:
         max_x = max(min_x, area.right - margin)
         self.center_x = float(random.randint(min_x, max_x))
         self.feet_y = float(area.bottom)
-        self.current_surface = Surface(
-            left=area.left,
-            right=area.right,
-            y=area.bottom,
-            is_taskbar=True,
-            hwnd=0,
+        self._set_surface(
+            Surface(
+                left=area.left,
+                right=area.right,
+                y=area.bottom,
+                is_taskbar=True,
+                hwnd=0,
+            )
         )
         self.vx = 0.0
         self.vy = 0.0
         self._enter_idle()
+
+    def _set_surface(self, surf: Surface | None) -> None:
+        self.current_surface = surf
+        if surf is not None and not surf.is_taskbar and surf.hwnd:
+            self._tracked_win_top = surf.y
+            self._tracked_win_left = surf.left
+        else:
+            self._tracked_win_top = None
+            self._tracked_win_left = None
 
     def set_pixel_size(self, pixel_size: int) -> None:
         self.pixel_size = pixel_size
@@ -178,18 +236,30 @@ class PetController:
         ):
             self._start_drop()
 
+    def set_allow_typing(self, enabled: bool) -> None:
+        self.allow_typing = bool(enabled)
+        if not self.allow_typing:
+            self._pending_type_chars.clear()
+        else:
+            self._type_cooldown = random.uniform(3.0, 8.0)
+
+    def set_allow_clicking(self, enabled: bool) -> None:
+        self.allow_clicking = bool(enabled)
+        if not self.allow_clicking:
+            self._pending_click_pos = None
+        else:
+            self._click_cooldown = random.uniform(4.0, 9.0)
+
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
 
     # --- Window placement helper ---
     def window_top_left(self) -> tuple[int, int]:
-        """Convert Clawd's feet-center world coords to the Qt window top-left."""
         wx = int(round(self.center_x - cfg.CENTER_X * self.pixel_size))
         wy = int(round(self.feet_y - cfg.FOOT_Y * self.pixel_size))
         return wx, wy
 
     def _work_bounds(self) -> tuple[int, int, int, int]:
-        """Safe clamped movement rectangle (left, top, right, bottom) on current monitor."""
         mon = get_monitor_for_point(int(self.center_x), int(self.feet_y))
         pad_x = max(24, 14 * self.pixel_size)
         pad_top = max(72, 34 * self.pixel_size)
@@ -208,9 +278,9 @@ class PetController:
         self.vy = 0.0
         self.look_dir = 0
         self.jump_arc = 0.0
+        self._music_triggered_scene = False
 
     def trigger_scene(self, scene_name: str) -> None:
-        """Immediately start a specific animation scene (e.g. from menu or double-click)."""
         if self.state in ("grabbed", "falling", "parachute"):
             return
         if scene_name == "parachute_drop":
@@ -219,17 +289,14 @@ class PetController:
         self._start_scene(scene_name)
 
     def _trigger_self_parachute(self) -> None:
-        """Lift up or hop off high to do a playful parachute glide right away."""
         left, top, right, bottom = self._work_bounds()
         if bottom - self.feet_y < 140:
-            # Launch up into the upper third of the screen to glide down
             self.feet_y = float(random.randint(top + 20, top + max(40, (bottom - top) // 3)))
             self.center_x = float(max(left + 40, min(right - 40, int(self.center_x))))
-        self.current_surface = None
+        self._set_surface(None)
         self._start_drop()
 
     def trigger_random_scene(self) -> None:
-        """Start a random active scene (avoiding immediate repeat)."""
         choices = [s for s in ACTIVE_SCENES if s != self.last_scene]
         self._start_scene(random.choice(choices))
 
@@ -250,6 +317,7 @@ class PetController:
         self.jump_arc = 0.0
         self.bug_squashed = False
         self.bug_offset_y = 0.0
+        self._music_triggered_scene = False
 
         if name == "roam":
             self._init_roam()
@@ -302,11 +370,30 @@ class PetController:
         elif name == "sunglasses":
             self.state_duration = random.uniform(3.0, 4.2)
         elif name == "headphones":
-            self.state_duration = random.uniform(4.0, 5.4)
+            self.state_duration = random.uniform(4.2, 6.2)
         elif name == "dance":
-            self.state_duration = random.uniform(3.2, 4.4)
+            self.state_duration = random.uniform(3.4, 5.0)
         elif name == "rain_umbrella":
             self.state_duration = random.uniform(4.0, 5.4)
+        elif name == "love":
+            self.state_duration = random.uniform(2.8, 4.0)
+        elif name == "angry":
+            self.state_duration = random.uniform(2.6, 3.6)
+        elif name == "confused":
+            self.state_duration = random.uniform(2.4, 3.4)
+        elif name == "shy":
+            self.state_duration = random.uniform(2.5, 3.5)
+        elif name == "excited":
+            self.state_duration = random.uniform(2.4, 3.4)
+        elif name == "yawn":
+            self.state_duration = random.uniform(2.3, 3.0)
+        elif name == "laugh":
+            self.state_duration = random.uniform(2.4, 3.4)
+        elif name == "mischief_type":
+            self.state_duration = 2.2
+        elif name == "mischief_click":
+            self.state_duration = 0.95
+            self._did_click_this_scene = False
         elif name == "hop_react":
             self.state_duration = 0.60
         elif name == "wave_react":
@@ -315,12 +402,10 @@ class PetController:
             self._enter_idle()
 
     def _init_roam(self) -> None:
-        """Pick an energetic random destination anywhere across the full screen."""
         self.state = "roam"
-        self.current_surface = None
+        self._set_surface(None)
         left, top, right, bottom = self._work_bounds()
 
-        # Pick a point that's meaningfully far from our current spot so Clawd explores!
         tx, ty = self.center_x, self.feet_y
         for _ in range(6):
             cand_x = float(random.randint(left, right))
@@ -340,7 +425,6 @@ class PetController:
         self.state_duration = max(1.0, min(8.5, dist / max(1.0, speed) + 0.6))
 
     def _init_curious_approach(self) -> bool:
-        """Walk curiously near the mouse cursor without blocking clicks."""
         pos = get_cursor_pos()
         if pos is None:
             return False
@@ -352,7 +436,6 @@ class PetController:
         if dist < 110.0:
             return False
 
-        # Stop politely to the left or right of the cursor so we never get in the way
         side = -1 if self.center_x < cx else 1
         offset_x = side * max(72, 28 * self.pixel_size)
         offset_y = random.randint(-20, 35)
@@ -360,7 +443,7 @@ class PetController:
         ty = float(max(top, min(bottom, cy + offset_y)))
 
         self.state = "curious_approach"
-        self.current_surface = None
+        self._set_surface(None)
         self.target_x = tx
         self.target_y = ty
         self.facing = 1 if tx >= self.center_x else -1
@@ -370,9 +453,7 @@ class PetController:
         return True
 
     def _init_climb_edge(self) -> None:
-        """Run to the left or right screen wall, climb up high, and parachute off!"""
         left, top, right, bottom = self._work_bounds()
-        # Pick whichever edge is closer (with 35% chance to pick the far edge for variety)
         dist_left = abs(self.center_x - left)
         dist_right = abs(right - self.center_x)
         if random.random() < 0.65:
@@ -381,7 +462,7 @@ class PetController:
             self.climb_side = random.choice((-1, 1))
 
         self.state = "climb_edge"
-        self.current_surface = None
+        self._set_surface(None)
         self.climb_phase = "approach"
         self.target_x = float(left if self.climb_side < 0 else right)
         self.target_y = float(min(bottom, max(self.feet_y, top + int((bottom - top) * 0.65))))
@@ -392,11 +473,9 @@ class PetController:
         self.state_duration = 12.0
 
     def _init_window_hop(self) -> bool:
-        """Leap smoothly onto a visible window's top edge (or another elevated spot)."""
         if not self.dock_to_windows:
             return False
         ledges = get_window_ledges(own_hwnd=self.own_hwnd)
-        # Prefer a different window than the one we're already on
         cur_hwnd = self.current_surface.hwnd if self.current_surface else -1
         candidates = [s for s in ledges if s.hwnd != cur_hwnd and s.width >= 140]
         if not candidates:
@@ -408,7 +487,7 @@ class PetController:
         ty = float(target.y)
 
         self.state = "window_hop"
-        self.current_surface = None
+        self._set_surface(None)
         self.hop_start_x = self.center_x
         self.hop_start_y = self.feet_y
         self.target_x = tx
@@ -421,16 +500,14 @@ class PetController:
         return True
 
     def _init_bug_hunt(self) -> None:
-        """Spawn a lively green pixel bug and chase it (in 2D if free_roam is enabled!)."""
         self.state_duration = 4.6
         self.bug_squashed = False
         if self.free_roam:
-            self.current_surface = None
+            self._set_surface(None)
             left, top, right, bottom = self._work_bounds()
             angle = random.uniform(0.0, 2.0 * math.pi)
             dx = math.cos(angle)
             dy = math.sin(angle)
-            # Bias inward away from walls
             if self.center_x < left + 160 and dx < 0:
                 dx = abs(dx)
             elif self.center_x > right - 160 and dx > 0:
@@ -457,7 +534,6 @@ class PetController:
 
     # --- User Interactions ---
     def on_pet_hover(self, motion_px: float) -> None:
-        """React with ^ ^ eyes and floating heart when hovered / petted."""
         if self.state in ("grabbed", "falling", "parachute", "climb_edge", "window_hop"):
             return
         self.pet_accum_motion += motion_px
@@ -467,7 +543,6 @@ class PetController:
             self.pet_accum_motion = 0.0
 
     def on_hover_enter(self) -> None:
-        """Gentle initial hover greeting if not on cooldown."""
         if self.state in ("grabbed", "falling", "parachute", "climb_edge", "window_hop"):
             return
         if self.pet_cooldown <= 0.0 and self.state in ("idle", "walk", "roam", "look_around"):
@@ -475,14 +550,14 @@ class PetController:
             self.pet_cooldown = cfg.PET_COOLDOWN_SEC
 
     def on_single_click(self) -> None:
-        """Random charming reaction to a regular left-click."""
         if self.state in ("grabbed", "falling", "parachute", "window_hop"):
             return
-        reaction = random.choice(("hop_react", "wave_react", "sunglasses", "terminal"))
+        reaction = random.choice(
+            ("hop_react", "wave_react", "sunglasses", "terminal", "love", "excited", "laugh", "shy", "confused")
+        )
         self._start_scene(reaction)
 
     def on_double_click(self) -> None:
-        """Immediately launch the laptop coding scene (or another active scene if coding)."""
         if self.state in ("grabbed", "falling", "parachute", "window_hop"):
             return
         if self.state == "coding":
@@ -497,8 +572,10 @@ class PetController:
         self.vx = 0.0
         self.vy = 0.0
         self.drag_sway = 0.0
-        self.current_surface = None
+        self._set_surface(None)
         self.pet_timer = 0.0
+        self._pending_type_chars.clear()
+        self._pending_click_pos = None
 
     def on_grab_move(self, new_center_x: float, new_feet_y: float, dt: float) -> None:
         dx = new_center_x - self.center_x
@@ -517,14 +594,14 @@ class PetController:
             int(self.feet_y),
             own_hwnd=self.own_hwnd,
             include_windows=self.dock_to_windows,
-            tolerance_above=12,
+            tolerance_above=8,
         )
         drop_dist_px = surf.y - self.feet_y
         min_drop_px = cfg.PARACHUTE_MIN_DROP_LPX * self.pixel_size
 
         if drop_dist_px <= min_drop_px:
             self.feet_y = float(surf.y)
-            self.current_surface = surf
+            self._set_surface(surf)
             self.state = "landing"
             self.state_time = 0.0
             self.state_duration = 0.34
@@ -539,14 +616,14 @@ class PetController:
         self.vy = 20.0 * self.pixel_size
         self.vx = initial_vx
         self.target_surface = surf
-        self.current_surface = None
+        self._set_surface(None)
 
     def _ensure_surface(self) -> Surface:
         if self.current_surface is not None:
             return self.current_surface
         mon = get_monitor_for_point(int(self.center_x), int(self.feet_y))
         surf = Surface(left=mon.left, right=mon.right, y=mon.bottom, is_taskbar=True, hwnd=0)
-        self.current_surface = surf
+        self._set_surface(surf)
         return surf
 
     # --- Main Simulation Tick ---
@@ -588,12 +665,16 @@ class PetController:
 
         self.state_time += dt
 
-        # Periodically verify window ledge if docked on an application window
-        self._surface_check_accum += dt
-        if self._surface_check_accum >= 0.25:
-            self._surface_check_accum = 0.0
-            if not self._validate_current_surface():
-                return
+        # Per-frame (30 FPS) train-jump window physics check — ZERO teleportation!
+        if not self._check_docked_window_physics(dt):
+            return
+
+        # Poll Windows audio meter naturally (~10 Hz) & occasionally react to music
+        self._tick_audio_reaction(dt)
+
+        # Opt-in experimental dangerous mischief actions (strictly skipped when OFF!)
+        if self.allow_typing or self.allow_clicking:
+            self._tick_opt_in_chaos(dt)
 
         if self.state == "idle":
             if self.state_time >= self.state_duration:
@@ -610,6 +691,10 @@ class PetController:
             self._tick_window_hop(dt)
         elif self.state == "bug_hunt":
             self._tick_bug_hunt(dt)
+        elif self.state == "mischief_type":
+            self._tick_mischief_type(dt)
+        elif self.state == "mischief_click":
+            self._tick_mischief_click()
         else:
             if self.state_time >= self.state_duration:
                 self._enter_idle()
@@ -627,11 +712,16 @@ class PetController:
                 self.is_blinking = True
                 self.blink_timer = 0.0
 
-    def _validate_current_surface(self) -> bool:
-        """Keep Clawd aligned with a docked window top edge, or parachute if gone."""
+    def _check_docked_window_physics(self, dt: float) -> bool:
+        """Train-jump window physics on EVERY frame (30 FPS).
+
+        - Pulling window DOWN: Clawd stays at his height in mid-air and falls (no teleport!).
+        - Pulling window LEFT/RIGHT: Clawd stays at his world X; once the roof slides
+          out from under his feet, he falls right where he is (no sideways teleport!).
+        - Pushing window UP: Roof smoothly carries him upward; sharp upward flick tosses him!
+        """
         surf = self.current_surface
         if surf is None:
-            # Free-roaming anywhere on the desktop is valid!
             return True
 
         if surf.is_taskbar:
@@ -646,19 +736,142 @@ class PetController:
             self._start_drop()
             return False
 
-        updated = refresh_window_surface(surf.hwnd, int(self.center_x), own_hwnd=self.own_hwnd)
-        if updated is None:
+        fresh = get_window_ledge_fast(surf.hwnd)
+        if fresh is None:
+            # Window minimized, hidden, or closed -> fall from current position!
             self._start_drop()
             return False
 
-        self.current_surface = updated
-        self.feet_y = float(updated.y)
-        margin = 10 * self.pixel_size
-        if self.center_x < updated.left + margin:
-            self.center_x = float(updated.left + margin)
-        elif self.center_x > updated.right - margin:
-            self.center_x = float(updated.right - margin)
+        prev_top = self._tracked_win_top if self._tracked_win_top is not None else surf.y
+        dy = fresh.y - prev_top
+
+        # 1. Window pulled DOWN -> stay in mid-air and fall immediately (train jump!)
+        if dy > 3:
+            self._start_drop()
+            return False
+
+        # 2. Window pulled LEFT / RIGHT out from under Clawd's feet -> stay at world X and fall!
+        if self.center_x < fresh.left + 4 or self.center_x > fresh.right - 4:
+            self._start_drop()
+            return False
+
+        # 3. Window pushed UP -> smoothly ride the roof upward (or get tossed on a sharp flick!)
+        if dy < 0:
+            self.feet_y = float(fresh.y)
+            if dy <= -18:
+                # Sharp upward yank launches Clawd into the air!
+                self.feet_y -= 32.0
+                self._start_drop()
+                return False
+
+        # Update window ledge without ever teleporting Clawd's world X
+        self.current_surface = fresh
+        self._tracked_win_top = fresh.y
+        self._tracked_win_left = fresh.left
+
+        # Periodic Z-order occlusion check (~3 Hz) so covered windows also release Clawd
+        self._z_occlusion_accum += dt
+        if self._z_occlusion_accum >= 0.35:
+            self._z_occlusion_accum = 0.0
+            visible = refresh_window_surface(surf.hwnd, int(self.center_x), own_hwnd=self.own_hwnd)
+            if visible is None:
+                self._start_drop()
+                return False
+
         return True
+
+    def _tick_audio_reaction(self, dt: float) -> None:
+        self._music_react_cooldown = max(0.0, self._music_react_cooldown - dt)
+        self._audio_poll_accum += dt
+        if self._audio_poll_accum < 0.10:
+            return
+        poll_dt = self._audio_poll_accum
+        self._audio_poll_accum = 0.0
+
+        peak, is_music = self.audio_monitor.poll(poll_dt)
+        self.audio_peak = peak
+
+        # If music stopped while Clawd was vibing to music, let him wrap up calmly
+        if self._music_triggered_scene and not is_music and self.state in ("headphones", "dance"):
+            self.state_duration = min(self.state_duration, self.state_time + 1.2)
+            return
+
+        # Natural probability check — Clawd does NOT always react to music!
+        if (
+            is_music
+            and self._music_react_cooldown <= 0.0
+            and self.state in ("idle", "walk", "roam", "look_around")
+        ):
+            self._music_react_cooldown = random.uniform(22.0, 50.0)
+            if random.random() < 0.38:
+                vibe = random.choices(("headphones", "dance", "excited"), weights=(3.0, 2.0, 1.0), k=1)[0]
+                self._start_scene(vibe)
+                self.state_duration = random.uniform(5.2, 8.2)
+                self._music_triggered_scene = True
+
+    def _tick_opt_in_chaos(self, dt: float) -> None:
+        """Rare, playful opt-in typing or clicking when explicitly enabled by the user."""
+        self._type_cooldown = max(0.0, self._type_cooldown - dt)
+        self._click_cooldown = max(0.0, self._click_cooldown - dt)
+
+        self._chaos_check_accum += dt
+        if self._chaos_check_accum < 1.2:
+            return
+        self._chaos_check_accum = 0.0
+
+        if self.state not in ("idle", "roam", "walk", "coding", "terminal"):
+            return
+
+        # 1. Playful typing in nearby active input fields (not always!)
+        if self.allow_typing and self._type_cooldown <= 0.0:
+            caret = chaos.find_nearby_input_caret(self.center_x, self.feet_y, own_hwnd=self.own_hwnd)
+            if caret is not None:
+                self._type_cooldown = random.uniform(22.0, 48.0)
+                if random.random() < 0.42:
+                    snippet = chaos.pick_playful_snippet()
+                    self._pending_type_chars = list(snippet)
+                    self._type_char_timer = 0.18
+                    self._start_scene("mischief_type")
+                    self.state_duration = max(1.6, len(snippet) * 0.12 + 0.8)
+                    return
+
+        # 2. Playful button poke near Clawd (not always!)
+        if self.allow_clicking and self._click_cooldown <= 0.0:
+            btn = chaos.find_nearby_button(self.center_x, self.feet_y, own_hwnd=self.own_hwnd)
+            if btn is not None:
+                self._click_cooldown = random.uniform(26.0, 58.0)
+                if random.random() < 0.36:
+                    self._pending_click_pos = btn
+                    self._start_scene("mischief_click")
+                    return
+
+    def _tick_mischief_type(self, dt: float) -> None:
+        if not self.allow_typing:
+            self._pending_type_chars.clear()
+            self._enter_idle()
+            return
+        if self._pending_type_chars:
+            self._type_char_timer -= dt
+            if self._type_char_timer <= 0.0:
+                ch = self._pending_type_chars.pop(0)
+                chaos.send_unicode_char(ch)
+                self._type_char_timer = random.uniform(0.08, 0.15)
+        if self.state_time >= self.state_duration and not self._pending_type_chars:
+            self._enter_idle()
+
+    def _tick_mischief_click(self) -> None:
+        if not self.allow_clicking:
+            self._pending_click_pos = None
+            self._enter_idle()
+            return
+        if not self._did_click_this_scene and self.state_time >= 0.25:
+            self._did_click_this_scene = True
+            if self._pending_click_pos is not None:
+                bx, by = self._pending_click_pos
+                self._pending_click_pos = None
+                chaos.click_screen_point_dip(bx, by)
+        if self.state_time >= self.state_duration:
+            self._enter_idle()
 
     def _tick_falling(self, dt: float) -> None:
         self.vy = min(
@@ -676,7 +889,7 @@ class PetController:
             int(self.feet_y),
             own_hwnd=self.own_hwnd,
             include_windows=self.dock_to_windows,
-            tolerance_above=14,
+            tolerance_above=10,
         )
 
         if self.feet_y >= surf.y:
@@ -692,7 +905,6 @@ class PetController:
     def _tick_parachute(self, dt: float) -> None:
         descent = cfg.PARACHUTE_DESCENT_SPEED_LPX * self.pixel_size
         self.feet_y += descent * dt
-        # Gentle horizontal drift if pushed off a wall
         if abs(self.vx) > 1.0:
             self.parachute_anchor_x += self.vx * dt * 0.45
             self.vx *= max(0.0, 1.0 - dt * 1.4)
@@ -716,7 +928,7 @@ class PetController:
 
     def _touch_down(self, surf: Surface) -> None:
         self.feet_y = float(surf.y)
-        self.current_surface = surf
+        self._set_surface(surf)
         self.vy = 0.0
         self.vx = 0.0
         self.state = "landing"
@@ -761,12 +973,11 @@ class PetController:
         if dist <= max(8.0, speed * dt * 1.1) or self.state_time >= self.state_duration:
             self.center_x = self.target_x
             self.feet_y = self.target_y
-            # Snap cleanly onto taskbar if we arrived right at the bottom edge
             mon = get_monitor_for_point(int(self.center_x), int(self.feet_y))
             if abs(self.feet_y - mon.bottom) <= 14:
                 self.feet_y = float(mon.bottom)
-                self.current_surface = Surface(
-                    left=mon.left, right=mon.right, y=mon.bottom, is_taskbar=True, hwnd=0
+                self._set_surface(
+                    Surface(left=mon.left, right=mon.right, y=mon.bottom, is_taskbar=True, hwnd=0)
                 )
             self._enter_idle()
             return
@@ -789,8 +1000,7 @@ class PetController:
             pos = get_cursor_pos()
             if pos is not None:
                 self.facing = 1 if pos[0] >= self.center_x else -1
-            # Cute greeting once he arrives near the cursor!
-            greeting = random.choice(("wave_react", "terminal", "hop_react"))
+            greeting = random.choice(("wave_react", "terminal", "hop_react", "excited", "love", "confused"))
             self._start_scene(greeting)
             return
 
@@ -818,12 +1028,10 @@ class PetController:
             if abs(dx) > 3.0:
                 self.facing = 1 if dx > 0 else -1
         else:
-            # Scramble straight up the screen edge!
             climb_speed = cfg.CLIMB_SPEED_LPX * self.pixel_size
             self.feet_y -= climb_speed * dt
             if self.feet_y <= self.climb_target_y or self.state_time >= self.state_duration:
                 self.feet_y = max(self.feet_y, self.climb_target_y)
-                # Push off the wall inward and parachute across the desktop!
                 inward = -self.climb_side
                 self.facing = inward
                 self.center_x += inward * 24.0
@@ -841,7 +1049,16 @@ class PetController:
             self.feet_y = self.target_y
             self.jump_arc = 0.0
             if self.hop_target_surface is not None:
-                self._touch_down(self.hop_target_surface)
+                # Re-verify window didn't move away mid-jump!
+                fresh = get_window_ledge_fast(self.hop_target_surface.hwnd)
+                if (
+                    fresh is not None
+                    and fresh.left <= self.center_x <= fresh.right
+                    and abs(fresh.y - self.feet_y) <= 24
+                ):
+                    self._touch_down(fresh)
+                else:
+                    self._start_drop()
                 self.hop_target_surface = None
             else:
                 self._enter_idle()
@@ -853,7 +1070,6 @@ class PetController:
                 left, top, right, bottom = self._work_bounds()
                 nx = self.center_x + self.bug_dir_x * speed * dt
                 ny = self.feet_y + self.bug_dir_y * speed * dt
-                # Bounce gently off screen edges during the chase
                 if nx < left or nx > right:
                     self.bug_dir_x *= -1.0
                     self.facing = 1 if self.bug_dir_x >= 0 else -1
@@ -863,7 +1079,6 @@ class PetController:
                     ny = max(float(top), min(float(bottom), ny))
                 self.center_x = nx
                 self.feet_y = ny
-                # Gradually close the gap to catch the bug!
                 dist = math.hypot(self.bug_offset_x, self.bug_offset_y)
                 next_dist = max(8.0, dist - 8.5 * dt)
                 self.bug_offset_x = self.bug_dir_x * next_dist
@@ -904,6 +1119,7 @@ class PetController:
             bug_squashed=self.bug_squashed,
             climb_side=self.climb_side,
             jump_arc=self.jump_arc,
+            audio_peak=self.audio_peak,
             on_ground=self.state not in ("grabbed", "falling", "parachute", "climb_edge", "window_hop"),
             paused=self.paused,
         )

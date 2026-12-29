@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QMenu, QMessageBox, QSystemTrayIcon
 
 from . import config as cfg
 from .pet_window import ClawdWindow
@@ -11,7 +11,7 @@ from .sprites import create_tray_icon
 
 
 class ClawdTray(QSystemTrayIcon):
-    """System tray icon with Pause, Size, Window Docking toggle, and Exit."""
+    """System tray icon with Pause, Size, Roaming, Docking, Opt-In Chaos, and Exit."""
 
     def __init__(self, window: ClawdWindow) -> None:
         super().__init__(create_tray_icon(), window)
@@ -23,7 +23,6 @@ class ClawdTray(QSystemTrayIcon):
         self._build_menu()
         self.setContextMenu(self._menu)
 
-        # Keep tray checkmarks synchronized if user changes size from RMB menu
         self._window.scale_changed.connect(self._on_scale_changed)
         self.activated.connect(self._on_activated)
 
@@ -58,6 +57,21 @@ class ClawdTray(QSystemTrayIcon):
         self._dock_action.toggled.connect(self._window.set_dock_to_windows)
         self._menu.addAction(self._dock_action)
 
+        # Opt-in experimental dangerous mischief submenu (STRICTLY OFF by default)
+        danger_menu = self._menu.addMenu("Шалости (опасно)")
+
+        self._type_action = QAction("Печатать в полях ввода (опасно)", danger_menu)
+        self._type_action.setCheckable(True)
+        self._type_action.setChecked(False)
+        self._type_action.triggered.connect(self._on_toggle_typing)
+        danger_menu.addAction(self._type_action)
+
+        self._click_action = QAction("Нажимать на кнопки (опасно)", danger_menu)
+        self._click_action.setCheckable(True)
+        self._click_action.setChecked(False)
+        self._click_action.triggered.connect(self._on_toggle_clicking)
+        danger_menu.addAction(self._click_action)
+
         self._menu.addSeparator()
 
         act_reset = QAction("Вернуть на панель задач", self._menu)
@@ -67,6 +81,46 @@ class ClawdTray(QSystemTrayIcon):
         act_quit = QAction("Выход", self._menu)
         act_quit.triggered.connect(self._window.quit_requested.emit)
         self._menu.addAction(act_quit)
+
+    def _confirm_dangerous(self, title: str, body: str) -> bool:
+        box = QMessageBox()
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(title)
+        box.setText(body)
+        btn_ok = box.addButton("Включить", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(box.buttons()[-1])
+        box.exec()
+        return box.clickedButton() == btn_ok
+
+    def _on_toggle_typing(self, checked: bool) -> None:
+        if checked:
+            ok = self._confirm_dangerous(
+                "Опасная настройка: ввод текста",
+                "Clawd сможет иногда (не всегда) впечатывать короткие шуточные фразы "
+                "(например, ':3' или '>_ hi') в активные поля ввода, если стоит рядом.\n\n"
+                "Он никогда не нажимает Enter или горячие клавиши, но всё равно может "
+                "дописать текст в документ или код. Включить?",
+            )
+            if not ok:
+                self._type_action.setChecked(False)
+                self._window.set_allow_typing(False)
+                return
+        self._window.set_allow_typing(checked)
+
+    def _on_toggle_clicking(self, checked: bool) -> None:
+        if checked:
+            ok = self._confirm_dangerous(
+                "Опасная настройка: нажатия на кнопки",
+                "Clawd сможет иногда (не всегда) нажимать левой кнопкой мыши на кнопки "
+                "в активном окне рядом с собой (зона закрытия окна [X] исключена).\n\n"
+                "Это может случайно нажать элемент интерфейса в ваших программах. Включить?",
+            )
+            if not ok:
+                self._click_action.setChecked(False)
+                self._window.set_allow_clicking(False)
+                return
+        self._window.set_allow_clicking(checked)
 
     def _on_scale_changed(self, scale_key: str) -> None:
         act = self._size_actions.get(scale_key)
