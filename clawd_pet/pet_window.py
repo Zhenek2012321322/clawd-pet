@@ -177,7 +177,7 @@ class ClawdWindow(QWidget):
                     local = self.mapFromGlobal(QPoint(int(sx / dpr), int(sy / dpr)))
                     lx = local.x() // self.controller.pixel_size
                     ly = local.y() // self.controller.pixel_size
-                    if self.canvas.is_opaque_at(lx, ly, radius=1):
+                    if self.canvas.is_opaque_at(lx, ly, radius=2):
                         return True, HTCLIENT
                     return True, HTTRANSPARENT
         except Exception:

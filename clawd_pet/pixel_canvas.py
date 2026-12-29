@@ -1,4 +1,4 @@
-"""Crisp nearest-neighbor pixel canvas and 3x5 bitmap font renderer."""
+"""Crisp nearest-neighbor HD pixel canvas and 5x7 bitmap font renderer."""
 
 from __future__ import annotations
 
@@ -6,26 +6,26 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 
 
-# Crisp 3x5 / 4x5 pixel bitmap font for retro UI badges (Zzz, >_, ERROR !, etc.)
+# Crisp 5x7 retro pixel bitmap font for high-definition UI badges & overlays
 PIXEL_FONT: dict[str, list[str]] = {
-    "A": ["010", "101", "111", "101", "101"],
-    "C": ["011", "100", "100", "100", "011"],
-    "E": ["111", "100", "110", "100", "111"],
-    "F": ["111", "100", "110", "100", "100"],
-    "I": ["111", "010", "010", "010", "111"],
-    "K": ["101", "101", "110", "101", "101"],
-    "O": ["010", "101", "101", "101", "010"],
-    "R": ["110", "101", "110", "101", "101"],
-    "X": ["101", "101", "010", "101", "101"],
-    "Z": ["1111", "0010", "0100", "1000", "1111"],
-    "z": ["000", "111", "001", "010", "111"],
-    "!": ["1", "1", "1", "0", "1"],
-    "?": ["111", "001", "010", "000", "010"],
-    ">": ["100", "010", "001", "010", "100"],
-    "_": ["000", "000", "000", "000", "111"],
-    " ": ["00", "00", "00", "00", "00"],
-    "✓": ["00001", "00010", "10100", "01000", "00000"],
-    "♪": ["0011", "0010", "0010", "0110", "0110"],
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+    "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "I": ["111", "010", "010", "010", "010", "010", "111"],
+    "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    "z": ["0000", "0000", "1111", "0010", "0100", "1000", "1111"],
+    "!": ["11", "11", "11", "11", "11", "00", "11"],
+    "?": ["01110", "10001", "00001", "00110", "00100", "00000", "00100"],
+    ">": ["1000", "0100", "0010", "0001", "0010", "0100", "1000"],
+    "_": ["00000", "00000", "00000", "00000", "00000", "00000", "11111"],
+    " ": ["000", "000", "000", "000", "000", "000", "000"],
+    "✓": ["0000001", "0000011", "0000110", "1101100", "0111000", "0010000", "0000000"],
+    "♪": ["000111", "000101", "000100", "000100", "011100", "111100", "011000"],
 }
 
 
@@ -65,6 +65,8 @@ class PixelCanvas:
                     self.image.setPixelColor(x, y, QColor(r, g, b, out_a))
 
     def rect(self, x: int, y: int, w: int, h: int, color: QColor) -> None:
+        if w <= 0 or h <= 0:
+            return
         for dy in range(h):
             py = y + dy
             if 0 <= py < self.height:
@@ -80,7 +82,7 @@ class PixelCanvas:
         self.rect(x, y, 1, length, color)
 
     def line(self, x0: int, y0: int, x1: int, y1: int, color: QColor) -> None:
-        """Bresenham integer pixel line (ideal for crisp parachute cords)."""
+        """Bresenham integer pixel line (ideal for crisp parachute cords & fishing line)."""
         dx = abs(x1 - x0)
         dy = -abs(y1 - y0)
         sx = 1 if x0 < x1 else -1
@@ -106,6 +108,7 @@ class PixelCanvas:
         rows: list[str],
         color_map: dict[str, QColor],
         flip_x: bool = False,
+        scale: int = 1,
     ) -> None:
         """Draw a string-art pixel sprite using a character-to-color table."""
         for dy, row in enumerate(rows):
@@ -113,7 +116,10 @@ class PixelCanvas:
             for dx, ch in enumerate(src):
                 col = color_map.get(ch)
                 if col is not None:
-                    self.px(x + dx, y + dy, col)
+                    if scale == 1:
+                        self.px(x + dx, y + dy, col)
+                    else:
+                        self.rect(x + dx * scale, y + dy * scale, scale, scale, col)
 
     def measure_text(self, text: str, spacing: int = 1) -> int:
         if not text:
@@ -149,7 +155,7 @@ class PixelCanvas:
                         self.px(cursor_x + dx, y + dy, color)
             cursor_x += len(glyph[0]) + spacing
 
-    def is_opaque_at(self, lx: int, ly: int, radius: int = 1) -> bool:
+    def is_opaque_at(self, lx: int, ly: int, radius: int = 2) -> bool:
         """Check whether a logical pixel (or small neighbor radius) is clickable."""
         for dy in range(-radius, radius + 1):
             py = ly + dy
@@ -163,6 +169,8 @@ class PixelCanvas:
 
     def scaled_image(self, pixel_size: int) -> QImage:
         """Return an integer-scaled nearest-neighbor QImage with zero blur."""
+        if pixel_size <= 1:
+            return self.image
         return self.image.scaled(
             self.width * pixel_size,
             self.height * pixel_size,

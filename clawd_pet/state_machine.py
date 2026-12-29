@@ -307,8 +307,8 @@ class PetController:
 
     def _work_bounds(self) -> tuple[int, int, int, int]:
         mon = get_monitor_for_point(int(self.center_x), int(self.feet_y))
-        pad_x = max(24, 14 * self.pixel_size)
-        pad_top = max(72, 34 * self.pixel_size)
+        pad_x = max(28, 22 * self.pixel_size)
+        pad_top = max(84, 58 * self.pixel_size)
         left = mon.left + pad_x
         right = max(left + 40, mon.right - pad_x)
         top = mon.top + pad_top
@@ -609,8 +609,8 @@ class PetController:
             self.bug_dir_x = dx / mag
             self.bug_dir_y = dy / mag
             self.facing = 1 if self.bug_dir_x >= 0 else -1
-            self.bug_offset_x = self.bug_dir_x * 19.0
-            self.bug_offset_y = self.bug_dir_y * 12.0
+            self.bug_offset_x = self.bug_dir_x * 38.0
+            self.bug_offset_y = self.bug_dir_y * 24.0
         else:
             surf = self._ensure_surface()
             room_right = surf.right - self.center_x
@@ -618,7 +618,7 @@ class PetController:
             self.facing = 1 if room_right >= room_left else -1
             self.bug_dir_x = float(self.facing)
             self.bug_dir_y = 0.0
-            self.bug_offset_x = float(self.facing * 18)
+            self.bug_offset_x = float(self.facing * 36)
             self.bug_offset_y = 0.0
 
     # --- User Interactions ---
@@ -1130,7 +1130,7 @@ class PetController:
     def _tick_rocket(self, dt: float) -> None:
         """Zoom upward with roaring pixel jetpack, then deploy parachute at peak!"""
         left, top, right, _ = self._work_bounds()
-        climb_speed = 92.0 * self.pixel_size
+        climb_speed = cfg.ROCKET_SPEED_LPX * self.pixel_size
         self.feet_y -= climb_speed * dt
         self.center_x += self.vx * dt
 
@@ -1361,24 +1361,24 @@ class PetController:
                 self.center_x = nx
                 self.feet_y = ny
                 dist = math.hypot(self.bug_offset_x, self.bug_offset_y)
-                next_dist = max(8.0, dist - 8.5 * dt)
+                next_dist = max(16.0, dist - 17.0 * dt)
                 self.bug_offset_x = self.bug_dir_x * next_dist
                 self.bug_offset_y = self.bug_dir_y * (next_dist * 0.65)
-                if next_dist <= 9.0 or self.state_time >= 2.7:
+                if next_dist <= 18.0 or self.state_time >= 2.7:
                     self.bug_squashed = True
-                    self.bug_offset_x = float(self.facing * 9.0)
+                    self.bug_offset_x = float(self.facing * 18.0)
                     self.bug_offset_y = 0.0
                     self.state_time = max(self.state_time, self.state_duration - 1.35)
             else:
                 surf = self._ensure_surface()
-                margin = 14 * self.pixel_size
+                margin = 24 * self.pixel_size
                 next_x = self.center_x + self.facing * speed * dt
                 if surf.left + margin <= next_x <= surf.right - margin:
                     self.center_x = next_x
-                self.bug_offset_x -= self.facing * (10.5 * dt)
-                if abs(self.bug_offset_x) <= 9.0 or self.state_time >= 2.7:
+                self.bug_offset_x -= self.facing * (21.0 * dt)
+                if abs(self.bug_offset_x) <= 18.0 or self.state_time >= 2.7:
                     self.bug_squashed = True
-                    self.bug_offset_x = float(self.facing * 9.0)
+                    self.bug_offset_x = float(self.facing * 18.0)
                     self.state_time = max(self.state_time, self.state_duration - 1.35)
         else:
             if self.state_time >= self.state_duration:
