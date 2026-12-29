@@ -129,6 +129,9 @@ class ClawdWindow(QWidget):
     def set_allow_clicking(self, enabled: bool) -> None:
         self.controller.set_allow_clicking(enabled)
 
+    def set_allow_close_windows(self, enabled: bool) -> None:
+        self.controller.set_allow_close_windows(enabled)
+
     def closeEvent(self, event) -> None:  # type: ignore[override]
         self.controller.shutdown()
         super().closeEvent(event)
@@ -288,23 +291,37 @@ class ClawdWindow(QWidget):
             """
         )
 
-        act_sleep = menu.addAction("Поспать (Zzz)")
-        act_sleep.triggered.connect(lambda: self.controller.trigger_scene("sleep"))
-
         act_code = menu.addAction("Кодить за ноутом")
         act_code.triggered.connect(lambda: self.controller.trigger_scene("coding"))
 
         act_coffee = menu.addAction("Выпить кофе")
         act_coffee.triggered.connect(lambda: self.controller.trigger_scene("coffee"))
 
+        act_sleep = menu.addAction("Поспать (Zzz)")
+        act_sleep.triggered.connect(lambda: self.controller.trigger_scene("sleep"))
+
         act_glasses = menu.addAction("Надеть очки")
         act_glasses.triggered.connect(lambda: self.controller.trigger_scene("sunglasses"))
 
-        act_roam = menu.addAction("Прогуляться по экрану")
-        act_roam.triggered.connect(lambda: self.controller.trigger_scene("roam"))
-
-        act_chute = menu.addAction("Прыгнуть с парашютом")
-        act_chute.triggered.connect(lambda: self.controller.trigger_scene("parachute_drop"))
+        actions_menu = menu.addMenu("Чем заняться")
+        for label, key in (
+            ("Съесть пиццу", "pizza"),
+            ("Поиграть на геймпаде", "gaming"),
+            ("Почитать доку (идея!)", "reading"),
+            ("Пожонглировать", "juggle"),
+            ("Порыбачить", "fishing"),
+            ("Взлететь на ракете", "rocket"),
+            ("Прыгнуть с парашютом", "parachute_drop"),
+            ("Прогуляться по экрану", "roam"),
+            ("Слушать музыку", "headphones"),
+            ("Станцевать с конфетти", "dance"),
+            ("Зонтик под дождём", "rain_umbrella"),
+            ("Охота на жука", "bug_hunt"),
+            ("Ошибка -> фикс", "error_fix"),
+            ("Терминал >_", "terminal"),
+        ):
+            act_item = actions_menu.addAction(label)
+            act_item.triggered.connect(lambda _checked=False, k=key: self.controller.trigger_scene(k))
 
         emotions_menu = menu.addMenu("Эмоции")
         for label, key in (
@@ -315,6 +332,8 @@ class ClawdWindow(QWidget):
             ("Озадаченный (?)", "confused"),
             ("Сердитый", "angry"),
             ("Зевает", "yawn"),
+            ("Головокружение", "dizzy"),
+            ("Испугался (!)", "startled"),
         ):
             act_em = emotions_menu.addAction(label)
             act_em.triggered.connect(lambda _checked=False, k=key: self.controller.trigger_scene(k))

@@ -295,6 +295,19 @@ def _draw_clawd_body(
             canvas.px(mx + 1, eye_y + 4, pal.EYES)
             canvas.px(mx + 2, eye_y + 3, pal.EYES)
             canvas.px(mx + 3, eye_y + 4, pal.EYES)
+    elif eye_mode == "dizzy":
+        # Spinning spiral / @ @ dizzy eyes!
+        phase = int(leg_phase * 10.0) % 4
+        for ex in (left_ex, right_ex):
+            canvas.rect(ex - 1, eye_y, 3, 3, pal.EYES)
+            # Rotating bright pixel inside eye to sell spinning dizziness
+            offs = ((0, 0), (2, 0), (2, 2), (0, 2))[phase]
+            canvas.px(ex - 1 + offs[0], eye_y + offs[1], pal.BODY_HIGHLIGHT)
+        # Wobbly mouth
+        mx = bx + bw // 2 - 1
+        canvas.px(mx, eye_y + 4, pal.MOUTH_DARK)
+        canvas.px(mx + 1, eye_y + 3, pal.MOUTH_DARK)
+        canvas.px(mx + 2, eye_y + 4, pal.MOUTH_DARK)
 
     # Optional rosy pixel cheeks
     if blush:
@@ -1195,6 +1208,258 @@ def render_clawd(canvas: PixelCanvas, rs: RenderState) -> None:
             canvas.px(px_c + 2, py_c, pal.SPARKLE_WHITE)
             canvas.px(px_c, py_c - 2, pal.SPARKLE_WHITE)
             canvas.px(px_c, py_c + 2, pal.SPARKLE_WHITE)
+
+    elif state == "mischief_close":
+        # Cheeky Clawd slapping a bright red [X] close badge!
+        slap = st >= dur * 0.35 and st <= dur * 0.80
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy - (2 if slap else 0),
+            eye_mode="mischief",
+            left_arm_dy=-1 if slap else 0,
+            right_arm_dy=-2 if slap else 1,
+            arms_up=slap,
+            blush=True,
+        )
+        # Red pixel [X] close badge above right paw
+        rx, ry = bx + bw + 1, by - 9
+        canvas.rect(rx, ry, 9, 9, pal.ANGRY_RED if slap else pal.ANGRY_DARK)
+        canvas.rect(rx + 1, ry + 1, 7, 7, pal.ERR_BG)
+        canvas.text(rx + 3, ry + 2, "X", pal.SPARKLE_WHITE if slap else pal.ERR_LIGHT)
+        if slap:
+            _draw_sparkle(canvas, rx + 4, ry - 3, int(st * 12) % 2)
+
+    elif state == "dizzy":
+        # Wobbling left & right with spinning eyes + 3 orbiting golden stars!
+        wobble = int(round(math.sin(st * 7.0) * 2.0))
+        _draw_ground_shadow(canvas, cx + wobble, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx + wobble,
+            fy,
+            eye_mode="dizzy",
+            leg_phase=st,
+            left_arm_dy=1 if wobble > 0 else -1,
+            right_arm_dy=-1 if wobble > 0 else 1,
+            blush=True,
+        )
+        # 3 stars orbiting elliptically above Clawd's head
+        for i in range(3):
+            ang = st * 4.6 + i * (2.0 * math.pi / 3.0)
+            sx = int(cx + wobble + math.cos(ang) * 11.0)
+            sy = int(by - 7 + math.sin(ang) * 3.0)
+            canvas.px(sx, sy, pal.STAR_EYE)
+            canvas.px(sx - 1, sy, pal.SPARKLE_WHITE)
+            canvas.px(sx + 1, sy, pal.SPARKLE_WHITE)
+            canvas.px(sx, sy - 1, pal.SPARKLE_WHITE)
+            canvas.px(sx, sy + 1, pal.SPARKLE_WHITE)
+
+    elif state == "startled":
+        # Sudden jump of surprise with bright '!' overhead!
+        prog = min(1.0, st / max(0.1, dur))
+        hop = -int(round(math.sin(min(1.0, prog * 2.2) * math.pi) * 9.0)) if prog < 0.45 else 0
+        _draw_ground_shadow(canvas, cx, fy, 12 if hop else 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy + hop,
+            eye_mode="surprised",
+            leg_mode="tuck" if hop < -2 else "idle",
+            arms_up=True,
+        )
+        # Bright exclamation mark above head
+        canvas.rect(cx - 1, by - 11, 2, 5, pal.ERR_RED)
+        canvas.rect(cx - 1, by - 5, 2, 2, pal.ERR_RED)
+        canvas.px(cx - 1, by - 11, pal.SPARKLE_WHITE)
+
+    elif state == "pizza":
+        # Delicious pixel pizza slice snack with munching animation & crumbs!
+        munch = int(st * 6.0) % 2
+        _draw_ground_shadow(canvas, cx, fy, 18)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx - 2,
+            fy,
+            eye_mode="happy" if munch == 0 else "cozy",
+            look_x=1,
+            right_arm_dy=-1 - munch,
+            blush=True,
+        )
+        # Pixel pizza slice held in right paw
+        px_p, py_p = bx + bw + 1, by + 1 - munch
+        pizza_rows = [
+            "CCCCCCC",
+            ".YYYYY.",
+            ".YPYYP.",
+            "..YYY..",
+            "..YPY..",
+            "...Y...",
+        ]
+        cmap = {
+            "C": pal.PIZZA_CRUST,
+            "Y": pal.PIZZA_CHEESE,
+            "P": pal.PIZZA_PEPPERONI,
+        }
+        canvas.blit(px_p, py_p, pizza_rows, cmap)
+        # Falling tiny crumbs
+        crumb_y = fy - 1 - int((st * 12) % 6)
+        canvas.px(px_p + 2, crumb_y, pal.PIZZA_CRUST)
+        canvas.px(px_p + 4, crumb_y + 2, pal.PIZZA_CHEESE)
+
+    elif state == "gaming":
+        # Retro pixel gamepad + frantic button mashing + floating pixel heart/sparks!
+        mash = int(st * 14.0) % 2
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy - (1 if int(st * 7) % 3 == 0 else 0),
+            eye_mode="focused",
+            left_arm_dy=mash,
+            right_arm_dy=1 - mash,
+        )
+        # Cute pixel controller held in front of Clawd
+        gx, gy = cx - 6, by + 6
+        canvas.rect(gx, gy, 12, 5, pal.PAD_BODY)
+        canvas.hline(gx + 1, gy, 10, pal.PAD_LIGHT)
+        # D-pad left
+        canvas.px(gx + 2, gy + 2, pal.SPARKLE_WHITE)
+        canvas.px(gx + 1, gy + 2, pal.PAD_LIGHT)
+        canvas.px(gx + 3, gy + 2, pal.PAD_LIGHT)
+        canvas.px(gx + 2, gy + 1, pal.PAD_LIGHT)
+        canvas.px(gx + 2, gy + 3, pal.PAD_LIGHT)
+        # A / B buttons right (flashing as Clawd mashes!)
+        canvas.px(gx + 8, gy + 2, pal.SPARKLE_WHITE if mash == 0 else pal.PAD_BTN_A)
+        canvas.px(gx + 10, gy + 1, pal.SPARKLE_WHITE if mash == 1 else pal.PAD_BTN_B)
+        # Pixel extra-life heart floating above during win streak
+        if st > dur * 0.55:
+            _draw_heart(canvas, cx, by - 7 - int((st * 6) % 4), scale=1)
+
+    elif state == "reading":
+        # Reading a pixel book/docs -> eureka golden lightbulb idea at the end!
+        eureka = (st / dur) >= 0.65
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy - (1 if eureka else 0),
+            eye_mode="excited" if False else ("happy" if eureka else "focused"),
+            look_x=0 if eureka else (-1 if int(st * 1.5) % 2 == 0 else 1),
+            left_arm_dy=-1 if eureka else 1,
+            right_arm_dy=-1 if eureka else 1,
+            blush=eureka,
+        )
+        # Open pixel book held in front
+        bk_x, bk_y = cx - 6, by + 6
+        canvas.rect(bk_x, bk_y, 12, 6, pal.BOOK_COVER)
+        canvas.rect(bk_x + 1, bk_y + 1, 4, 4, pal.BOOK_PAGE)
+        canvas.rect(bk_x + 7, bk_y + 1, 4, 4, pal.BOOK_PAGE)
+        canvas.vline(bk_x + 5, bk_y, 6, pal.BOOK_DARK)
+        canvas.vline(bk_x + 6, bk_y, 6, pal.BOOK_DARK)
+        # Tiny text lines on pages
+        canvas.hline(bk_x + 2, bk_y + 2, 2, pal.LAPTOP_LIGHT)
+        canvas.hline(bk_x + 8, bk_y + 2, 2, pal.LAPTOP_LIGHT)
+        canvas.hline(bk_x + 8, bk_y + 4, 2, pal.BODY_MAIN)
+
+        if eureka:
+            # Glowing pixel lightbulb 💡 above head!
+            lx, ly = cx - 2, by - 13
+            canvas.rect(lx + 1, ly, 3, 1, pal.BULB_GLOW)
+            canvas.rect(lx, ly + 1, 5, 3, pal.BULB_CORE)
+            canvas.px(lx + 1, ly + 1, pal.SPARKLE_WHITE)
+            canvas.rect(lx + 1, ly + 4, 3, 2, pal.BULB_CORE)
+            canvas.hline(lx + 1, ly + 6, 3, pal.JETPACK_METAL)
+            # Light rays
+            if int(st * 8) % 2 == 0:
+                canvas.px(lx - 2, ly + 2, pal.BULB_GLOW)
+                canvas.px(lx + 6, ly + 2, pal.BULB_GLOW)
+                canvas.px(lx + 2, ly - 2, pal.BULB_GLOW)
+
+    elif state == "juggle":
+        # Juggling 3 colorful pixel balls in a lively figure-arc overhead!
+        toss = int(st * 8.0) % 2
+        _draw_ground_shadow(canvas, cx, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx,
+            fy,
+            eye_mode="happy",
+            look_x=-1 if toss == 0 else 1,
+            left_arm_dy=-2 if toss == 0 else 1,
+            right_arm_dy=1 if toss == 0 else -2,
+            blush=True,
+        )
+        ball_cols = (pal.BODY_MAIN, pal.CODE_GREEN, pal.NOTE_BLUE)
+        for i in range(3):
+            ang = st * 5.2 + i * (2.0 * math.pi / 3.0)
+            jx = int(cx + math.cos(ang) * 11.0)
+            jy = int(by - 5 - abs(math.sin(ang)) * 13.0)
+            canvas.rect(jx - 1, jy - 1, 3, 3, ball_cols[i])
+            canvas.px(jx - 1, jy - 1, pal.SPARKLE_WHITE)
+
+    elif state == "fishing":
+        # Relaxed pixel fishing rod -> bobber tug -> golden fish catch!
+        caught = (st / dur) >= 0.72
+        _draw_ground_shadow(canvas, cx - 4, fy, 16)
+        bx, by, bw, _ = _draw_clawd_body(
+            canvas,
+            cx - 4,
+            fy - (2 if caught and int(st * 10) % 2 == 0 else 0),
+            eye_mode="excited" if False else ("happy" if caught else "cozy"),
+            look_x=1,
+            right_arm_dy=-2 if caught else -1,
+            blush=caught,
+        )
+        # Rod extending up-right from right paw
+        rod_x0, rod_y0 = bx + bw + 1, by + 4
+        rod_x1, rod_y1 = rod_x0 + 13, by - 9
+        canvas.line(rod_x0, rod_y0, rod_x1, rod_y1, pal.ROD_WOOD)
+        if caught:
+            # Golden pixel fish dangling proudly on the line!
+            canvas.vline(rod_x1, rod_y1 + 1, 8, pal.LINE_WHITE)
+            fx, fy_f = rod_x1 - 2, rod_y1 + 9
+            canvas.rect(fx, fy_f, 5, 3, pal.FISH_GOLD)
+            canvas.hline(fx + 1, fy_f, 3, pal.FISH_LIGHT)
+            canvas.px(fx - 1, fy_f, pal.FISH_GOLD)
+            canvas.px(fx - 1, fy_f + 2, pal.FISH_GOLD)
+            canvas.px(fx + 3, fy_f + 1, pal.EYES)
+            _draw_sparkle(canvas, fx + 2, fy_f - 4, int(st * 10) % 2)
+        else:
+            # Fishing line dropping down with red-and-white bobber!
+            tug = 2 if (st / dur) > 0.55 and int(st * 12) % 2 == 0 else 0
+            bob_y = fy - 3 + tug
+            canvas.vline(rod_x1, rod_y1 + 1, max(2, bob_y - rod_y1), pal.LINE_WHITE)
+            canvas.rect(rod_x1 - 1, bob_y, 3, 2, pal.ANGRY_RED)
+            canvas.hline(rod_x1 - 1, bob_y + 2, 3, pal.SPARKLE_WHITE)
+
+    elif state == "rocket":
+        # Mini pixel jetpack blast-off across the screen with roaring flames!
+        shake = -1 if int(st * 22) % 2 == 0 else 1
+        bx, by, bw, bh = _draw_clawd_body(
+            canvas,
+            cx + shake,
+            fy - 8,
+            eye_mode="starry",
+            leg_mode="tuck",
+            arms_up=True,
+            blush=True,
+        )
+        # Dual mini jetpack thrusters peeking behind Clawd's sides
+        canvas.rect(bx - 3, by + 3, 3, 6, pal.JETPACK_METAL)
+        canvas.vline(bx - 3, by + 3, 6, pal.JETPACK_DARK)
+        canvas.rect(bx + bw, by + 3, 3, 6, pal.JETPACK_METAL)
+        canvas.vline(bx + bw + 2, by + 3, 6, pal.JETPACK_DARK)
+        # Roaring animated pixel flames + smoke puffs underneath!
+        flen = 5 + (int(st * 24) % 4)
+        for tx in (bx - 2, bx + bw + 1):
+            canvas.rect(tx - 1, by + 9, 3, flen, pal.FLAME_OUTER)
+            canvas.vline(tx, by + 9, max(2, flen - 1), pal.FLAME_MID)
+            canvas.vline(tx, by + 9, max(1, flen - 3), pal.FLAME_CORE)
+            # Exhaust smoke puff
+            smoke_y = by + 10 + flen + int((st * 16) % 4)
+            canvas.rect(tx - 1, smoke_y, 2, 2, pal.STEAM_2)
 
     elif state == "rain_umbrella":
         # Raincloud + falling rain + Clawd cozy under terracotta-cream umbrella

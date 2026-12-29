@@ -72,6 +72,12 @@ class ClawdTray(QSystemTrayIcon):
         self._click_action.triggered.connect(self._on_toggle_clicking)
         danger_menu.addAction(self._click_action)
 
+        self._close_action = QAction("Закрывать окна (опасно)", danger_menu)
+        self._close_action.setCheckable(True)
+        self._close_action.setChecked(False)
+        self._close_action.triggered.connect(self._on_toggle_close_windows)
+        danger_menu.addAction(self._close_action)
+
         self._menu.addSeparator()
 
         act_reset = QAction("Вернуть на панель задач", self._menu)
@@ -121,6 +127,21 @@ class ClawdTray(QSystemTrayIcon):
                 self._window.set_allow_clicking(False)
                 return
         self._window.set_allow_clicking(checked)
+
+    def _on_toggle_close_windows(self, checked: bool) -> None:
+        if checked:
+            ok = self._confirm_dangerous(
+                "Опасная настройка: закрытие окон",
+                "Clawd сможет иногда (редко и не всегда) подбегать к крестику [X] "
+                "открытых окон и вежливо закрывать их через WM_CLOSE (как обычное нажатие [X]).\n\n"
+                "Программы с несохранёнными данными обычно спросят о сохранении, но окна "
+                "браузера или проводника могут закрыться сразу. Включить?",
+            )
+            if not ok:
+                self._close_action.setChecked(False)
+                self._window.set_allow_close_windows(False)
+                return
+        self._window.set_allow_close_windows(checked)
 
     def _on_scale_changed(self, scale_key: str) -> None:
         act = self._size_actions.get(scale_key)

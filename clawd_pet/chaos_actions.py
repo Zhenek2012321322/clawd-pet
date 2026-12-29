@@ -21,7 +21,19 @@ from .win_surfaces import (
     _get_scale_for_rect,
     _get_window_rect,
     get_monitor_for_point,
+    get_window_ledges,
 )
+
+WM_CLOSE = 0x0010
+_PROTECTED_WINDOW_CLASSES = {
+    "shell_traywnd",
+    "shell_secondarytraywnd",
+    "progman",
+    "workerw",
+    "windows.ui.core.corewindow",
+    "dv2controlhost",
+    "notifyiconoverflowwindow",
+}
 
 
 _user32 = ctypes.windll.user32
@@ -276,3 +288,46 @@ def click_screen_point_dip(dip_x: int, dip_y: int) -> bool:
     if had_old:
         _user32.SetCursorPos(old_pt.x, old_pt.y)
     return sent == 2
+
+
+def find_closable_window(own_hwnd: int = 0) -> tuple[int, int, int] | None:
+    """Find a visible regular desktop window and its top-right [X] coordinates (DIP).
+
+    Strictly skips Clawd's own window, the taskbar, and Windows desktop shell hosts.
+    """
+    ledges = get_window_ledges(own_hwnd=own_hwnd)
+    cls_buf = ctypes.create_unicode_buffer(128)
+    candidates: list[tuple[int, int, int]] = []
+
+    for ledge in ledges:
+        hwnd = ledge.hwnd
+        if not hwnd or hwnd == own_hwnd:
+            continue
+        _user32.GetClassNameW(hwnd, cls_buf, 128)
+        cls = cls_buf.value.lower()
+        if cls in _PROTECTED_WINDOW_CLASSES:
+            continue
+        rect = _get_window_rect(hwnd)
+        if rect is None:
+            continue
+        # Close [X] button sits near the top-right corner of standard Windows frames
+        close_x = rect.right - 22
+        close_y = rect.top + 16
+        candidates.append((hwnd, close_x, close_y))
+
+    if not candidates:
+        return None
+    return random.choice(candidates)
+
+
+def close_window_politely(hwnd: int, own_hwnd: int = 0) -> bool:
+    """Send a standard WM_CLOSE message (lets apps prompt to save unsaved work)."""
+    if not hwnd or hwnd == own_hwnd:
+        return False
+    if not _user32.IsWindow(hwnd) or not _user32.IsWindowVisible(hwnd):
+        return False
+    cls_buf = ctypes.create_unicode_buffer(128)
+    _user32.GetClassNameW(hwnd, cls_buf, 128)
+    if cls_buf.value.lower() in _PROTECTED_WINDOW_CLASSES:
+        return False
+    return bool(_user32.PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0))
